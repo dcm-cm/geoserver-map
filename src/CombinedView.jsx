@@ -43,10 +43,17 @@ const CombinedFilterControl = ({ filters, onFilterChange }) => {
         div.innerHTML = `
           <div style="margin-bottom: 8px; border-bottom: 2px solid #1976d2; padding-bottom: 5px;">
             <strong style="color: #1976d2;">Filtros da Visualização</strong>
-            <div style="font-size: 9px; color: #4caf50; margin-top: 3px;">
-              ✓ Exibindo apenas dados ativos
-            </div>
           </div>
+          
+          <!-- Filtro de Status Ativo -->
+          <div style="margin-bottom: 8px;">
+            <strong>Status:</strong>
+          </div>
+          <select id="active-status-filter" style="width: 100%; padding: 4px; margin-bottom: 10px;">
+            <option value="active">Apenas Ativos</option>
+            <option value="inactive">Apenas Inativos</option>
+            <option value="all">Todos (Ativos e Inativos)</option>
+          </select>
           
           <!-- Filtro Temporal -->
           <div style="margin-bottom: 8px;">
@@ -125,6 +132,7 @@ const CombinedFilterControl = ({ filters, onFilterChange }) => {
         L.DomEvent.disableClickPropagation(div);
         L.DomEvent.disableScrollPropagation(div);
 
+        const activeStatusFilter = div.querySelector('#active-status-filter');
         const timeSelect = div.querySelector('#time-filter-select');
         const showAlerts = div.querySelector('#show-alerts');
         const showJams = div.querySelector('#show-jams');
@@ -132,6 +140,7 @@ const CombinedFilterControl = ({ filters, onFilterChange }) => {
         const jamLevelFilter = div.querySelector('#jam-level-filter');
         const jamLengthFilter = div.querySelector('#jam-length-filter');
         
+        activeStatusFilter.value = filters.activeStatus;
         timeSelect.value = filters.time;
         showAlerts.checked = filters.showAlerts;
         showJams.checked = filters.showJams;
@@ -141,6 +150,7 @@ const CombinedFilterControl = ({ filters, onFilterChange }) => {
         
         const updateFilters = () => {
           onFilterChange({
+            activeStatus: activeStatusFilter.value,
             time: timeSelect.value,
             showAlerts: showAlerts.checked,
             showJams: showJams.checked,
@@ -150,6 +160,7 @@ const CombinedFilterControl = ({ filters, onFilterChange }) => {
           });
         };
 
+        activeStatusFilter.addEventListener('change', updateFilters);
         timeSelect.addEventListener('change', updateFilters);
         showAlerts.addEventListener('change', updateFilters);
         showJams.addEventListener('change', updateFilters);
@@ -213,13 +224,23 @@ const CombinedLegendControl = ({ filters }) => {
         if (filters.showAlerts) {
           let alertFilter = cqlFilter;
           
-          // Adicionar filtro is_active = true
-          const activeFilter = "is_active = true";
-          if (alertFilter) {
-            alertFilter += ` AND ${activeFilter}`;
-          } else {
-            alertFilter = activeFilter;
+          // Adicionar filtro is_active baseado na seleção do usuário
+          if (filters.activeStatus === 'active') {
+            const activeFilter = "is_active = true";
+            if (alertFilter) {
+              alertFilter += ` AND ${activeFilter}`;
+            } else {
+              alertFilter = activeFilter;
+            }
+          } else if (filters.activeStatus === 'inactive') {
+            const inactiveFilter = "is_active = false";
+            if (alertFilter) {
+              alertFilter += ` AND ${inactiveFilter}`;
+            } else {
+              alertFilter = inactiveFilter;
+            }
           }
+          // Se activeStatus === 'all', não adiciona filtro de is_active
           
           if (filters.alertType && filters.alertType !== 'all') {
             alertFilter += ` AND type = '${filters.alertType}'`;
@@ -246,13 +267,23 @@ const CombinedLegendControl = ({ filters }) => {
         if (filters.showJams) {
           let jamFilter = cqlFilter;
           
-          // Adicionar filtro is_active = true
-          const activeFilter = "is_active = true";
-          if (jamFilter) {
-            jamFilter += ` AND ${activeFilter}`;
-          } else {
-            jamFilter = activeFilter;
+          // Adicionar filtro is_active baseado na seleção do usuário
+          if (filters.activeStatus === 'active') {
+            const activeFilter = "is_active = true";
+            if (jamFilter) {
+              jamFilter += ` AND ${activeFilter}`;
+            } else {
+              jamFilter = activeFilter;
+            }
+          } else if (filters.activeStatus === 'inactive') {
+            const inactiveFilter = "is_active = false";
+            if (jamFilter) {
+              jamFilter += ` AND ${inactiveFilter}`;
+            } else {
+              jamFilter = inactiveFilter;
+            }
           }
+          // Se activeStatus === 'all', não adiciona filtro de is_active
           if (filters.jamLevel && filters.jamLevel !== 'all') {
             jamFilter += ` AND level = ${filters.jamLevel}`;
           }
@@ -494,13 +525,23 @@ const CombinedLayers = ({ filters }) => {
     if (filters.showAlerts) {
       let alertFilter = timeFilter;
       
-      // Adicionar filtro is_active = true
-      const activeFilter = "is_active = true";
-      if (alertFilter) {
-        alertFilter += ` AND ${activeFilter}`;
-      } else {
-        alertFilter = activeFilter;
+      // Adicionar filtro is_active baseado na seleção do usuário
+      if (filters.activeStatus === 'active') {
+        const activeFilter = "is_active = true";
+        if (alertFilter) {
+          alertFilter += ` AND ${activeFilter}`;
+        } else {
+          alertFilter = activeFilter;
+        }
+      } else if (filters.activeStatus === 'inactive') {
+        const inactiveFilter = "is_active = false";
+        if (alertFilter) {
+          alertFilter += ` AND ${inactiveFilter}`;
+        } else {
+          alertFilter = inactiveFilter;
+        }
       }
+      // Se activeStatus === 'all', não adiciona filtro de is_active
       
       if (filters.alertType && filters.alertType !== 'all') {
         alertFilter += ` AND type = '${filters.alertType}'`;
@@ -533,13 +574,23 @@ const CombinedLayers = ({ filters }) => {
     if (filters.showJams) {
       let jamFilter = timeFilter;
       
-      // Adicionar filtro is_active = true
-      const activeFilter = "is_active = true";
-      if (jamFilter) {
-        jamFilter += ` AND ${activeFilter}`;
-      } else {
-        jamFilter = activeFilter;
+      // Adicionar filtro is_active baseado na seleção do usuário
+      if (filters.activeStatus === 'active') {
+        const activeFilter = "is_active = true";
+        if (jamFilter) {
+          jamFilter += ` AND ${activeFilter}`;
+        } else {
+          jamFilter = activeFilter;
+        }
+      } else if (filters.activeStatus === 'inactive') {
+        const inactiveFilter = "is_active = false";
+        if (jamFilter) {
+          jamFilter += ` AND ${inactiveFilter}`;
+        } else {
+          jamFilter = inactiveFilter;
+        }
       }
+      // Se activeStatus === 'all', não adiciona filtro de is_active
       
       if (filters.jamLevel && filters.jamLevel !== 'all') {
         jamFilter += ` AND level = ${filters.jamLevel}`;
@@ -582,13 +633,23 @@ const CombinedLayers = ({ filters }) => {
       if (filters.showAlerts) {
         let alertFilter = timeFilter;
         
-        // Adicionar filtro is_active = true
-        const activeFilter = "is_active = true";
-        if (alertFilter) {
-          alertFilter += ` AND ${activeFilter}`;
-        } else {
-          alertFilter = activeFilter;
+        // Adicionar filtro is_active baseado na seleção do usuário
+        if (filters.activeStatus === 'active') {
+          const activeFilter = "is_active = true";
+          if (alertFilter) {
+            alertFilter += ` AND ${activeFilter}`;
+          } else {
+            alertFilter = activeFilter;
+          }
+        } else if (filters.activeStatus === 'inactive') {
+          const inactiveFilter = "is_active = false";
+          if (alertFilter) {
+            alertFilter += ` AND ${inactiveFilter}`;
+          } else {
+            alertFilter = inactiveFilter;
+          }
         }
+        // Se activeStatus === 'all', não adiciona filtro de is_active
         
         if (filters.alertType && filters.alertType !== 'all') {
           alertFilter += ` AND type = '${filters.alertType}'`;
@@ -622,13 +683,23 @@ const CombinedLayers = ({ filters }) => {
       if (filters.showJams) {
         let jamFilter = timeFilter;
         
-        // Adicionar filtro is_active = true
-        const activeFilter = "is_active = true";
-        if (jamFilter) {
-          jamFilter += ` AND ${activeFilter}`;
-        } else {
-          jamFilter = activeFilter;
+        // Adicionar filtro is_active baseado na seleção do usuário
+        if (filters.activeStatus === 'active') {
+          const activeFilter = "is_active = true";
+          if (jamFilter) {
+            jamFilter += ` AND ${activeFilter}`;
+          } else {
+            jamFilter = activeFilter;
+          }
+        } else if (filters.activeStatus === 'inactive') {
+          const inactiveFilter = "is_active = false";
+          if (jamFilter) {
+            jamFilter += ` AND ${inactiveFilter}`;
+          } else {
+            jamFilter = inactiveFilter;
+          }
         }
+        // Se activeStatus === 'all', não adiciona filtro de is_active
         
         if (filters.jamLevel && filters.jamLevel !== 'all') {
           jamFilter += ` AND level = ${filters.jamLevel}`;
@@ -796,7 +867,8 @@ export default function CombinedView() {
     showJams: true,
     alertType: 'all',
     jamLevel: 'all',
-    jamLength: 'all'
+    jamLength: 'all',
+    activeStatus: 'active' // 'active', 'inactive', 'all'
   });
 
   const handleFilterChange = (newFilters) => {

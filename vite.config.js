@@ -17,11 +17,6 @@ export default defineConfig(({ mode }) => {
           target: geoserverUrl,
           changeOrigin: true,
           rewrite: (path) => path.replace(/^\/geoserver/, '/geoserver'),
-          configure: (proxy, options) => {
-            proxy.on('proxyReq', (proxyReq, req, res) => {
-              console.log('📡 Proxy request to:', proxyReq.path)
-            })
-          }
         }
       }
     }
