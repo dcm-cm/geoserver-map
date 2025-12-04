@@ -2,9 +2,16 @@ import React, { useEffect, useState, useRef } from "react";
 import { MapContainer, TileLayer, useMap, Popup } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import "leaflet-draw/dist/leaflet.draw.css";
+import "leaflet-draw";
 
 const ALERTS_LAYER = import.meta.env.VITE_ALERTS_LAYER;
 const JAMS_LAYER = import.meta.env.VITE_JAMS_LAYER;
+
+console.log('🔍 Environment variables loaded:');
+console.log('  ALERTS_LAYER:', ALERTS_LAYER);
+console.log('  JAMS_LAYER:', JAMS_LAYER);
+console.log('  GEOSERVER_URL:', import.meta.env.VITE_GEOSERVER_URL);
 
 const MapInitializer = () => {
   const map = useMap();
@@ -17,6 +24,88 @@ const MapInitializer = () => {
       }, 100);
     }
   }, [map]);
+
+  return null;
+};
+
+// Componente para controle de desenho de área
+const DrawControl = ({ filters, onAreaSelected }) => {
+  const map = useMap();
+  const drawControlRef = useRef(null);
+  const drawnItemsRef = useRef(new L.FeatureGroup());
+
+  useEffect(() => {
+    if (!map) return;
+
+    // Adicionar layer group para itens desenhados
+    drawnItemsRef.current.addTo(map);
+
+    // Configurar controle de desenho
+    const drawControl = new L.Control.Draw({
+      position: 'topright',
+      draw: {
+        polyline: false,
+        polygon: {
+          allowIntersection: false,
+          drawError: {
+            color: '#e1e100',
+            message: '<strong>Erro:</strong> As bordas não podem se cruzar!'
+          },
+          shapeOptions: {
+            color: '#2196F3',
+            weight: 3,
+            opacity: 0.8,
+            fillOpacity: 0.2
+          }
+        },
+        circle: false,
+        rectangle: {
+          shapeOptions: {
+            color: '#2196F3',
+            weight: 3,
+            opacity: 0.8,
+            fillOpacity: 0.2
+          }
+        },
+        marker: false,
+        circlemarker: false
+      },
+      edit: {
+        featureGroup: drawnItemsRef.current,
+        remove: true
+      }
+    });
+
+    map.addControl(drawControl);
+    drawControlRef.current = drawControl;
+
+    // Handler quando uma área é criada
+    map.on(L.Draw.Event.CREATED, (e) => {
+      const layer = e.layer;
+      drawnItemsRef.current.clearLayers();
+      drawnItemsRef.current.addLayer(layer);
+      
+      // Obter bounds da área desenhada
+      const bounds = layer.getBounds ? layer.getBounds() : layer.getLatLng();
+      onAreaSelected(bounds, layer);
+    });
+
+    // Handler quando uma área é deletada
+    map.on(L.Draw.Event.DELETED, () => {
+      onAreaSelected(null, null);
+    });
+
+    return () => {
+      map.off(L.Draw.Event.CREATED);
+      map.off(L.Draw.Event.DELETED);
+      if (drawControlRef.current) {
+        map.removeControl(drawControlRef.current);
+      }
+      if (drawnItemsRef.current) {
+        map.removeLayer(drawnItemsRef.current);
+      }
+    };
+  }, [map, onAreaSelected]);
 
   return null;
 };
@@ -76,10 +165,6 @@ const CombinedFilterControl = ({ filters, onFilterChange }) => {
               <input type="checkbox" id="show-alerts" checked style="margin-right: 5px;">
               <span>📍 Alertas (Pontos)</span>
             </label>
-            <label style="display: flex; align-items: center; cursor: pointer;">
-              <input type="checkbox" id="show-jams" checked style="margin-right: 5px;">
-              <span>🚗 Congestionamentos (Linhas)</span>
-            </label>
           </div>
           
           <!-- Filtros de Alertas -->
@@ -98,35 +183,6 @@ const CombinedFilterControl = ({ filters, onFilterChange }) => {
               <option value="WEATHERHAZARD">Perigos Climáticos</option>
             </select>
           </div>
-          
-          <!-- Filtros de Jams -->
-          <div id="jams-filters" style="border-top: 1px solid #ddd; padding-top: 10px;">
-            <div style="margin-bottom: 8px;">
-              <strong style="color: #ff5722;">Filtros de Congestionamentos:</strong>
-            </div>
-            <div style="margin-bottom: 5px;">
-              <label style="font-size: 11px;">Nível:</label>
-            </div>
-            <select id="jam-level-filter" style="width: 100%; padding: 4px; margin-bottom: 5px;">
-              <option value="all">Todos os Níveis</option>
-              <option value="0">Livre (0)</option>
-              <option value="1">Leve (1)</option>
-              <option value="2">Moderado (2)</option>
-              <option value="3">Pesado (3)</option>
-              <option value="4">Parado (4)</option>
-              <option value="5">Bloqueado (5)</option>
-            </select>
-            <div style="margin-bottom: 5px;">
-              <label style="font-size: 11px;">Comprimento Mínimo:</label>
-            </div>
-            <select id="jam-length-filter" style="width: 100%; padding: 4px;">
-              <option value="all">Qualquer Tamanho</option>
-              <option value="100">Acima de 100m</option>
-              <option value="500">Acima de 500m</option>
-              <option value="1000">Acima de 1km</option>
-              <option value="2000">Acima de 2km</option>
-            </select>
-          </div>
         `;
 
         L.DomEvent.disableClickPropagation(div);
@@ -135,38 +191,29 @@ const CombinedFilterControl = ({ filters, onFilterChange }) => {
         const activeStatusFilter = div.querySelector('#active-status-filter');
         const timeSelect = div.querySelector('#time-filter-select');
         const showAlerts = div.querySelector('#show-alerts');
-        const showJams = div.querySelector('#show-jams');
         const alertTypeFilter = div.querySelector('#alert-type-filter');
-        const jamLevelFilter = div.querySelector('#jam-level-filter');
-        const jamLengthFilter = div.querySelector('#jam-length-filter');
         
         activeStatusFilter.value = filters.activeStatus;
         timeSelect.value = filters.time;
         showAlerts.checked = filters.showAlerts;
-        showJams.checked = filters.showJams;
         alertTypeFilter.value = filters.alertType;
-        jamLevelFilter.value = filters.jamLevel;
-        jamLengthFilter.value = filters.jamLength;
         
         const updateFilters = () => {
           onFilterChange({
             activeStatus: activeStatusFilter.value,
             time: timeSelect.value,
             showAlerts: showAlerts.checked,
-            showJams: showJams.checked,
+            showJams: false, // Sempre false - jams desabilitados
             alertType: alertTypeFilter.value,
-            jamLevel: jamLevelFilter.value,
-            jamLength: jamLengthFilter.value
+            jamLevel: 'all',
+            jamLength: 'all'
           });
         };
 
         activeStatusFilter.addEventListener('change', updateFilters);
         timeSelect.addEventListener('change', updateFilters);
         showAlerts.addEventListener('change', updateFilters);
-        showJams.addEventListener('change', updateFilters);
         alertTypeFilter.addEventListener('change', updateFilters);
-        jamLevelFilter.addEventListener('change', updateFilters);
-        jamLengthFilter.addEventListener('change', updateFilters);
 
         return div;
       }
@@ -246,9 +293,9 @@ const CombinedLegendControl = ({ filters }) => {
             alertFilter += ` AND type = '${filters.alertType}'`;
           }
 
-          let alertsUrl = `/geoserver/waze/wfs?service=WFS&version=1.1.0&request=GetFeature&typeName=${ALERTS_LAYER}&outputFormat=application/json&propertyName=type`;
+          let alertsUrl = `/geoserver/waze/wfs?service=WFS&version=1.3.0&request=GetFeature&typeName=${ALERTS_LAYER}&outputFormat=application/json&propertyName=type`;
           if (alertFilter) {
-            alertsUrl += `&CQL_FILTER=${encodeURIComponent(alertFilter)}`;
+            // alertsUrl += `&CQL_FILTER=${encodeURIComponent(alertFilter)}`;
           }
 
           const alertsResponse = await fetch(alertsUrl);
@@ -291,7 +338,7 @@ const CombinedLegendControl = ({ filters }) => {
             jamFilter += ` AND length >= ${filters.jamLength}`;
           }
 
-          let jamsUrl = `/geoserver/waze/wfs?service=WFS&version=1.1.0&request=GetFeature&typeName=${JAMS_LAYER}&outputFormat=application/json&propertyName=level,length`;
+          let jamsUrl = `/geoserver/waze/wfs?service=WFS&version=1.3.0&request=GetFeature&typeName=${JAMS_LAYER}&outputFormat=application/json&propertyName=level,length`;
           if (jamFilter) {
             jamsUrl += `&CQL_FILTER=${encodeURIComponent(jamFilter)}`;
           }
@@ -475,6 +522,7 @@ const CombinedLayers = ({ filters }) => {
   const [selectedFeature, setSelectedFeature] = useState(null);
   const [popupPosition, setPopupPosition] = useState(null);
   const [featureType, setFeatureType] = useState(null);
+  const [selectedAlertId, setSelectedAlertId] = useState(null); // ID do alerta selecionado para estilização
 
   // Criar filtro CQL temporal
   const createTimeFilter = () => {
@@ -556,14 +604,22 @@ const CombinedLayers = ({ filters }) => {
         maxZoom: 18,
         minZoom: 2,
         tileSize: 256,
-        updateWhenIdle: true,
-        updateWhenZooming: false,
-        keepBuffer: 2
+        updateWhenIdle: true,        // Atualizar apenas quando o mapa estiver parado
+        updateWhenZooming: false,     // Não atualizar durante o zoom
+        updateInterval: 200,          // Intervalo mínimo entre atualizações (ms)
+        keepBuffer: 4,                // Manter mais tiles em buffer para reduzir requisições
+        env: `clicked_id:${selectedAlertId || 0}` // Variável de ambiente para destacar alerta selecionado
       };
 
       if (alertFilter) {
         alertsOptions.cql_filter = alertFilter;
       }
+
+      console.log('🗺️ Criando camada de alertas:', {
+        layer: ALERTS_LAYER,
+        filter: alertFilter,
+        selectedId: selectedAlertId
+      });
 
       alertsLayerRef.current = L.tileLayer.wms('/geoserver/waze/wms', alertsOptions);
       alertsLayerRef.current.addTo(map);
@@ -608,9 +664,10 @@ const CombinedLayers = ({ filters }) => {
         maxZoom: 18,
         minZoom: 2,
         tileSize: 256,
-        updateWhenIdle: true,
-        updateWhenZooming: false,
-        keepBuffer: 2
+        updateWhenIdle: true,        // Atualizar apenas quando o mapa estiver parado
+        updateWhenZooming: false,     // Não atualizar durante o zoom
+        updateInterval: 200,          // Intervalo mínimo entre atualizações (ms)
+        keepBuffer: 4                 // Manter mais tiles em buffer para reduzir requisições
       };
 
       if (jamFilter) {
@@ -666,13 +723,31 @@ const CombinedLayers = ({ filters }) => {
         if (alertFilter) {
           alertUrl += `&CQL_FILTER=${encodeURIComponent(alertFilter)}`;
         }
-
+        console.log('Alert GetFeatureInfo URL:', alertUrl);
         const alertResponse = await fetch(alertUrl);
         if (alertResponse.ok) {
           const alertData = await alertResponse.json();
           if (alertData.features && alertData.features.length > 0) {
-            setSelectedFeature(alertData.features[0]);
-            setPopupPosition(e.latlng);
+            const feature = alertData.features[0];
+            setSelectedFeature(feature);
+            
+            // Definir o ID do alerta selecionado para atualizar a estilização
+            if (feature.properties && feature.properties.id) {
+              setSelectedAlertId(feature.properties.id);
+              console.log('Alerta selecionado ID:', feature.properties.id);
+            }
+            
+            // Usar as coordenadas exatas do alerta (ponto)
+            if (feature.geometry && feature.geometry.coordinates) {
+              console.log('Feature geometry:', feature.geometry);
+              const coords = feature.geometry.coordinates;
+              // GeoJSON usa [longitude, latitude]
+              setPopupPosition([coords[1], coords[0]]);
+            } else {
+              // Fallback para posição do clique
+              setPopupPosition(e.latlng);
+            }
+            
             setFeatureType('alert');
             return;
           }
@@ -724,8 +799,36 @@ const CombinedLayers = ({ filters }) => {
         if (jamResponse.ok) {
           const jamData = await jamResponse.json();
           if (jamData.features && jamData.features.length > 0) {
-            setSelectedFeature(jamData.features[0]);
-            setPopupPosition(e.latlng);
+            const feature = jamData.features[0];
+            setSelectedFeature(feature);
+            
+            // Limpar seleção de alerta quando clicar em jam
+            setSelectedAlertId(null);
+            
+            // Para linhas, calcular o centroide
+            if (feature.geometry && feature.geometry.coordinates) {
+              const coords = feature.geometry.coordinates;
+              
+              if (feature.geometry.type === 'LineString') {
+                // Pegar o ponto do meio da linha
+                const midIndex = Math.floor(coords.length / 2);
+                const midPoint = coords[midIndex];
+                setPopupPosition([midPoint[1], midPoint[0]]);
+              } else if (feature.geometry.type === 'MultiLineString') {
+                // Para MultiLineString, pegar o meio da primeira linha
+                const firstLine = coords[0];
+                const midIndex = Math.floor(firstLine.length / 2);
+                const midPoint = firstLine[midIndex];
+                setPopupPosition([midPoint[1], midPoint[0]]);
+              } else {
+                // Fallback para posição do clique
+                setPopupPosition(e.latlng);
+              }
+            } else {
+              // Fallback para posição do clique
+              setPopupPosition(e.latlng);
+            }
+            
             setFeatureType('jam');
           }
         }
@@ -743,7 +846,7 @@ const CombinedLayers = ({ filters }) => {
       }
       map.off('click', handleMapClick);
     };
-  }, [map, filters]);
+  }, [map, filters, selectedAlertId]); // Adicionar selectedAlertId para recarregar camada quando seleção mudar
 
   return (
     <>
@@ -756,6 +859,7 @@ const CombinedLayers = ({ filters }) => {
             setSelectedFeature(null);
             setPopupPosition(null);
             setFeatureType(null);
+            setSelectedAlertId(null); // Limpar seleção ao fechar popup
           }}
         >
           <div style={{ 
@@ -864,16 +968,64 @@ export default function CombinedView() {
   const [filters, setFilters] = useState({
     time: 'thismonth',
     showAlerts: true,
-    showJams: true,
+    showJams: false, // Jams desabilitados para melhor performance
     alertType: 'all',
     jamLevel: 'all',
     jamLength: 'all',
     activeStatus: 'active' // 'active', 'inactive', 'all'
   });
 
+  const [selectedArea, setSelectedArea] = useState(null);
+  const [areaData, setAreaData] = useState({ alerts: [], jams: [] });
+  const [loadingAreaData, setLoadingAreaData] = useState(false);
+
   const handleFilterChange = (newFilters) => {
     console.log("Mudando filtros:", newFilters);
     setFilters(newFilters);
+  };
+
+  const handleAreaSelected = async (bounds, layer) => {
+    if (!bounds) {
+      setSelectedArea(null);
+      setAreaData({ alerts: [], jams: [] });
+      return;
+    }
+
+    setSelectedArea(bounds);
+    setLoadingAreaData(true);
+
+    try {
+      const bbox = `${bounds.getWest()},${bounds.getSouth()},${bounds.getEast()},${bounds.getNorth()}`;
+      
+      // Buscar alertas dentro da área
+      let alertsData = [];
+      if (filters.showAlerts) {
+        const alertsUrl = `/geoserver/waze/wfs?service=WFS&version=1.3.0&request=GetFeature&typeName=${ALERTS_LAYER}&outputFormat=application/json&bbox=${bbox},EPSG:4326&propertyName=ts,type,subtype,street`;
+        const alertsResponse = await fetch(alertsUrl);
+        if (alertsResponse.ok) {
+          const data = await alertsResponse.json();
+          alertsData = data.features || [];
+        }
+      }
+
+      // Buscar jams dentro da área
+      let jamsData = [];
+      if (filters.showJams) {
+        const jamsUrl = `/geoserver/waze/wfs?service=WFS&version=1.3.0&request=GetFeature&typeName=${JAMS_LAYER}&outputFormat=application/json&bbox=${bbox},EPSG:4326&propertyName=ts,level,length,street`;
+        const jamsResponse = await fetch(jamsUrl);
+        if (jamsResponse.ok) {
+          const data = await jamsResponse.json();
+          jamsData = data.features || [];
+        }
+      }
+
+      setAreaData({ alerts: alertsData, jams: jamsData });
+    } catch (error) {
+      console.error('Erro ao buscar dados da área:', error);
+      setAreaData({ alerts: [], jams: [] });
+    } finally {
+      setLoadingAreaData(false);
+    }
   };
   
   return (
@@ -893,6 +1045,11 @@ export default function CombinedView() {
       />
       <MapInitializer />
       
+      <DrawControl 
+        filters={filters} 
+        onAreaSelected={handleAreaSelected} 
+      />
+      
       <CombinedFilterControl 
         filters={filters} 
         onFilterChange={handleFilterChange} 
@@ -901,6 +1058,161 @@ export default function CombinedView() {
       <CombinedLegendControl filters={filters} />
       
       <CombinedLayers filters={filters} />
+      
+      {/* Painel de resultados da área selecionada */}
+      {selectedArea && (
+        <div style={{
+          position: 'absolute',
+          top: '20px',
+          right: '380px',
+          backgroundColor: 'white',
+          padding: '15px',
+          borderRadius: '8px',
+          boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
+          zIndex: 1000,
+          maxWidth: '350px',
+          maxHeight: '80vh',
+          overflowY: 'auto',
+          fontSize: '13px'
+        }}>
+          <div style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: '10px',
+            paddingBottom: '10px',
+            borderBottom: '2px solid #2196F3'
+          }}>
+            <strong style={{ color: '#2196F3', fontSize: '14px' }}>
+              📍 Dados na Área Selecionada
+            </strong>
+            <button
+              onClick={() => {
+                setSelectedArea(null);
+                setAreaData({ alerts: [], jams: [] });
+              }}
+              style={{
+                background: 'none',
+                border: 'none',
+                fontSize: '18px',
+                cursor: 'pointer',
+                color: '#666'
+              }}
+            >
+              ×
+            </button>
+          </div>
+
+          {loadingAreaData ? (
+            <div style={{ textAlign: 'center', padding: '20px', color: '#666' }}>
+              Carregando dados...
+            </div>
+          ) : (
+            <>
+              {/* Alertas */}
+              {areaData.alerts.length > 0 && (
+                <div style={{ marginBottom: '15px' }}>
+                  <div style={{
+                    backgroundColor: '#1976d2',
+                    color: 'white',
+                    padding: '5px 10px',
+                    borderRadius: '4px',
+                    marginBottom: '8px',
+                    fontSize: '12px',
+                    fontWeight: 'bold'
+                  }}>
+                    📍 Alertas ({areaData.alerts.length})
+                  </div>
+                  <div style={{ maxHeight: '300px', overflowY: 'auto' }}>
+                    {areaData.alerts.map((feature, idx) => (
+                      <div key={idx} style={{
+                        padding: '8px',
+                        marginBottom: '6px',
+                        backgroundColor: '#f5f5f5',
+                        borderRadius: '4px',
+                        borderLeft: '3px solid #1976d2'
+                      }}>
+                        <div style={{ fontSize: '11px', color: '#666', marginBottom: '4px' }}>
+                          <strong>Timestamp:</strong>
+                        </div>
+                        <div style={{ fontSize: '12px', fontFamily: 'monospace', color: '#333', marginBottom: '6px' }}>
+                          {feature.properties.ts ? new Date(feature.properties.ts).toLocaleString('pt-BR') : 'N/A'}
+                        </div>
+                        {feature.properties.type && (
+                          <div style={{ fontSize: '11px', color: '#555' }}>
+                            <strong>Tipo:</strong> {feature.properties.type}
+                          </div>
+                        )}
+                        {feature.properties.street && (
+                          <div style={{ fontSize: '11px', color: '#555' }}>
+                            <strong>Rua:</strong> {feature.properties.street}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Jams */}
+              {areaData.jams.length > 0 && (
+                <div>
+                  <div style={{
+                    backgroundColor: '#ff5722',
+                    color: 'white',
+                    padding: '5px 10px',
+                    borderRadius: '4px',
+                    marginBottom: '8px',
+                    fontSize: '12px',
+                    fontWeight: 'bold'
+                  }}>
+                    🚗 Congestionamentos ({areaData.jams.length})
+                  </div>
+                  <div style={{ maxHeight: '300px', overflowY: 'auto' }}>
+                    {areaData.jams.map((feature, idx) => (
+                      <div key={idx} style={{
+                        padding: '8px',
+                        marginBottom: '6px',
+                        backgroundColor: '#f5f5f5',
+                        borderRadius: '4px',
+                        borderLeft: '3px solid #ff5722'
+                      }}>
+                        <div style={{ fontSize: '11px', color: '#666', marginBottom: '4px' }}>
+                          <strong>Timestamp:</strong>
+                        </div>
+                        <div style={{ fontSize: '12px', fontFamily: 'monospace', color: '#333', marginBottom: '6px' }}>
+                          {feature.properties.ts ? new Date(feature.properties.ts).toLocaleString('pt-BR') : 'N/A'}
+                        </div>
+                        {feature.properties.level !== undefined && (
+                          <div style={{ fontSize: '11px', color: '#555' }}>
+                            <strong>Nível:</strong> {feature.properties.level}
+                          </div>
+                        )}
+                        {feature.properties.length && (
+                          <div style={{ fontSize: '11px', color: '#555' }}>
+                            <strong>Comprimento:</strong> {(feature.properties.length / 1000).toFixed(2)} km
+                          </div>
+                        )}
+                        {feature.properties.street && (
+                          <div style={{ fontSize: '11px', color: '#555' }}>
+                            <strong>Rua:</strong> {feature.properties.street}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {areaData.alerts.length === 0 && areaData.jams.length === 0 && (
+                <div style={{ textAlign: 'center', padding: '20px', color: '#999' }}>
+                  Nenhum dado encontrado na área selecionada
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
     </MapContainer>
   );
 }
